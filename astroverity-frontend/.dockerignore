@@ -1,0 +1,4 @@
+node_modules
+dist
+reference_api/data
+.git

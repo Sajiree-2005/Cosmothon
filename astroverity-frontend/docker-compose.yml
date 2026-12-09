@@ -1,0 +1,17 @@
+services:
+  web:
+    build: .
+    ports: ["8080:80"]
+    depends_on: [api]
+  api:
+    build: ./reference_api
+    environment:
+      AV_DATA_DIR: /data
+      # Real model: mount your Drive folder and uncomment the next two lines (needs the heavier image, see README)
+      # ASTROVERITY_PROJECT: /project
+      # PYTHONPATH: /project/src
+    volumes:
+      - api-data:/data
+      # - /path/to/Cosmothon/AstroVerity:/project:ro
+volumes:
+  api-data:
