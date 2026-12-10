@@ -1,0 +1,281 @@
+diff -ruN -x __pycache__ lib_orig/astroverity/config.py av/astroverity/config.py
+--- lib_orig/astroverity/config.py	2026-12-10 06:41:42.668866170 +0000
++++ av/astroverity/config.py	2026-12-10 06:41:42.709228828 +0000
+@@ -7,7 +7,7 @@
+ @dataclass
+ class Config:
+     # ---- locations -------------------------------------------------------------
+-    root: str = "/content/drive/MyDrive/Cosmothon"
++    root: str = "/content/drive/MyDrive/astroverity_workspace"
+     project: str = "AstroVerity"
+     scratch: str = "/content/av_scratch"          # fast local disk (raw extraction + patch cache)
+     bayer: str = ""                               # "" = read from FITS header (BAYERPAT)
+diff -ruN -x __pycache__ lib_orig/astroverity/infer.py av/astroverity/infer.py
+--- lib_orig/astroverity/infer.py	2026-12-10 06:41:42.668757832 +0000
++++ av/astroverity/infer.py	2026-12-10 06:41:42.709629122 +0000
+@@ -23,8 +23,19 @@
+         self.amp = torch.bfloat16 if (self.device.type == "cuda" and torch.cuda.get_device_capability()[0] >= 8) else torch.float16
+ 
+     @torch.no_grad()
+-    def denoise_quad(self, q, a, b, mask=None, tile=512, overlap=48):
+-        """q (4,H,W) calibrated linear planes. Returns dict with x_hat, sigma_x (linear units), z_hat, sigma_z."""
++    def _torch_tile(self, zt, zm, mt):
++        """One tile through the PyTorch network. numpy in (zt (1,C,h,w), zm (1,C,1,1), mt (1,1,h,w)), numpy out ((C,h,w) x2)."""
++        zt = torch.from_numpy(zt).to(self.device); mt = torch.from_numpy(mt).to(self.device); zm = torch.from_numpy(zm).to(self.device)
++        with torch.autocast(device_type=self.device.type, dtype=self.amp, enabled=self.device.type == "cuda"):
++            zh, lv = forward_z(self.model, zt, zm, mt)
++        return zh[0].cpu().numpy(), lv[0].cpu().numpy()
++
++    @torch.no_grad()
++    def denoise_quad(self, q, a, b, mask=None, tile=512, overlap=48, progress=None, tile_forward=None):
++        """q (4,H,W) calibrated linear planes. Returns dict with x_hat, sigma_x (linear units), z_hat, sigma_z.
++        progress(fraction) is called after every tile. tile_forward(zt, zm, mt) -> (z_hat, logvar) replaces the PyTorch
++        network call (used by the optional ONNX path); GAT, sky shift, tiling and blending stay shared."""
++        tile_forward = tile_forward or self._torch_tile
+         C, H, W = q.shape
+         z = gat(q, a, b).astype(np.float32)
+         zmed = np.median(z[:, ::4, ::4].reshape(C, -1), 1).astype(np.float32)
+@@ -33,19 +44,18 @@
+         step = tile - overlap
+         ys = list(range(0, max(H - overlap, 1), step)); xs = list(range(0, max(W - overlap, 1), step))
+         ramp = lambda n: np.minimum(np.minimum(np.arange(n) + 1, n - np.arange(n)), overlap // 2 + 1).astype(np.float32)
++        n_tiles, k = max(len(ys) * len(xs), 1), 0
++        zm_np = zmed.reshape(1, C, 1, 1)
+         for y in ys:
+             for x in xs:
+                 y1, x1 = min(y + tile, H), min(x + tile, W)
+                 y0, x0 = max(y1 - tile, 0), max(x1 - tile, 0)
+-                zt = torch.from_numpy(z[None, :, y0:y1, x0:x1]).to(self.device)
+-                mt = torch.from_numpy(m[None, :, y0:y1, x0:x1]).to(self.device)
+-                zm = torch.from_numpy(zmed).view(1, C, 1, 1).to(self.device)
+-                with torch.autocast(device_type=self.device.type, dtype=self.amp, enabled=self.device.type == "cuda"):
+-                    zh, lv = forward_z(self.model, zt, zm, mt)
+-                zh = zh[0].cpu().numpy(); lv = lv[0].cpu().numpy()
++                zh, lv = tile_forward(z[None, :, y0:y1, x0:x1], zm_np, m[None, :, y0:y1, x0:x1])
+                 wy, wx = ramp(y1 - y0), ramp(x1 - x0)
+                 wt = (wy[:, None] * wx[None, :])[None]
+                 acc[:, y0:y1, x0:x1] += zh * wt; acv[:, y0:y1, x0:x1] += np.exp(lv) * wt; wacc[:, y0:y1, x0:x1] += wt
++                k += 1
++                if progress is not None: progress(k / n_tiles)
+         zh = acc / wacc; sz = np.sqrt(acv / wacc)
+         from .noise import _ab
+         a_ = _ab(a)
+diff -ruN -x __pycache__ lib_orig/astroverity/io_utils.py av/astroverity/io_utils.py
+--- lib_orig/astroverity/io_utils.py	2026-12-10 06:41:42.669061392 +0000
++++ av/astroverity/io_utils.py	2026-12-10 06:41:42.708973634 +0000
+@@ -78,11 +78,13 @@
+     return d
+ 
+ 
+-def read_light(path: str):
++def read_light(path: str, allow_rgb: bool = False):
++    """Read a light frame. The trained model expects a raw 2-D Bayer mosaic; display-referred 3-D (RGB) data is
++    rejected unless the caller opts in explicitly with allow_rgb=True (it is NOT calibrated like raw data)."""
+     data, hdr = read_fits(path)
+-    # If the image is 3D (such as 3 channels), we accept it and pass it down the pipeline
+-    if data.ndim not in (2, 3):
+-        raise ValueError(f"{os.path.basename(path)}: expected a 2-D Bayer mosaic or 3-D RGB, got shape {data.shape}")
++    if data is None or data.ndim != 2 and not (allow_rgb and data.ndim == 3):
++        shape = None if data is None else data.shape
++        raise ValueError(f"{os.path.basename(path)}: expected a 2-D Bayer mosaic, got shape {shape}")
+     return to_unit(data), hdr
+ 
+ 
+@@ -97,7 +99,7 @@
+             hdu.header[str(k)[:8]] = v
+         except Exception:
+             pass
+-    tmp = path + border if (border := ".tmp") else ".tmp"
++    tmp = path + ".tmp"
+     hdu.writeto(tmp, overwrite=True)
+     os.replace(tmp, path)
+ 
+@@ -160,3 +162,9 @@
+ def unpack_bool(p: np.ndarray, shape) -> np.ndarray:
+     n = int(np.prod(shape))
+     return np.unpackbits(p)[:n].reshape(shape).astype(bool)
++
++
++def report(cb, stage: str, fraction: float):
++    """Optional progress hook: cb(stage, fraction_within_stage). Does nothing when cb is None (backward compatible)."""
++    if cb is not None:
++        cb(stage, float(min(max(fraction, 0.0), 1.0)))
+diff -ruN -x __pycache__ lib_orig/astroverity/pipeline.py av/astroverity/pipeline.py
+--- lib_orig/astroverity/pipeline.py	2026-12-10 06:41:42.669179932 +0000
++++ av/astroverity/pipeline.py	2026-12-10 06:42:05.214910120 +0000
+@@ -1,9 +1,15 @@
+-"""User-facing pipeline used by the backend: one frame or a stack in, calibrated + cleaned images and a trust report out."""
++"""User-facing pipeline used by the backend: one frame or a stack in, calibrated + cleaned images and a trust report out.
++
++Every public method accepts an optional progress(stage, fraction) callback. `stage` is one of calibrate, align, noise,
++denoise, trails, background, verify and `fraction` is progress within that stage (0..1). The callback may raise to abort
++the run (the service uses this for cancellation). Omitting it keeps the previous behaviour.
++"""
+ from __future__ import annotations
+ import os, json, time
+ import numpy as np
+ from . import calib as C_, register as rg, stack as st, infer as inf, io_utils as io, viz
+ from .config import Config
++from .io_utils import report as _p
+ from .noise import estimate_noise_single
+ 
+ 
+@@ -24,48 +30,73 @@
+         raw, hdr = io.read_light(path)
+         return C_.calibrate_mosaic(raw, self.cal, self.pattern, self.flags["use_dark"], self.flags["use_flat"]), hdr
+ 
+-    def _finish(self, q_in, res, trail, remove_bg, out_dir, stem, extra):
++    def _finish(self, q_in, res, trail, remove_bg, out_dir, stem, extra, progress=None):
+         x = res["x_hat"]
++        _p(progress, "background", 0.0)
+         bg = inf.extract_background(x) if remove_bg else np.zeros_like(x)
+         x_clean = inf.remove_background(x, bg) if remove_bg else x
++        _p(progress, "background", 1.0)
++        _p(progress, "verify", 0.0)
+         prov = inf.provenance(q_in, x, res["sigma_z"], trail)
+         os.makedirs(out_dir, exist_ok=True)
+         io.write_fits(os.path.join(out_dir, stem + "_clean_cfa.fits"), io.merge_quad(x_clean, self.pattern),
+                       {"PROGRAM": "AstroVerity", "BAYERPAT": self.pattern, "HISTORY": "dark/flat calibrated, AI denoised, background flattened"})
++        _p(progress, "verify", 0.3)
+         viz.save_png(os.path.join(out_dir, stem + "_before.png"), viz.auto_stretch(viz.quad_to_rgb(q_in)))
+         viz.save_png(os.path.join(out_dir, stem + "_after.png"), viz.auto_stretch(viz.quad_to_rgb(x_clean)))
++        _p(progress, "verify", 0.6)
+         viz.save_png(os.path.join(out_dir, stem + "_provenance.png"), viz.provenance_rgb(prov))
+         unc = np.clip(np.median(res["sigma_z"], 0) / 1.0, 0, 1)
+         viz.save_png(os.path.join(out_dir, stem + "_uncertainty.png"), unc)
++        if remove_bg:
++            viz.save_png(os.path.join(out_dir, stem + "_background.png"), viz.background_rgb(bg))
+         rep = dict(extra, pixels_inpainted_pct=float(100 * (prov == 2).mean()), pixels_uncertain_pct=float(100 * (prov == 3).mean()),
+                    median_uncertainty_sigma=float(np.median(res["sigma_z"])))
+         io.save_json(os.path.join(out_dir, stem + "_report.json"), rep)
++        _p(progress, "verify", 1.0)
+         return dict(clean=x_clean, before=q_in, provenance=prov, background=bg, uncertainty=res["sigma_z"], report=rep)
+ 
+-    def denoise_frame(self, path, out_dir, remove_trails=True, remove_background=True, blind_noise=False):
++    def denoise_frame(self, path, out_dir, remove_trails=True, remove_background=True, blind_noise=False,
++                      progress=None, tile_forward=None):
+         t0 = time.time()
++        _p(progress, "calibrate", 0.0)
+         q, hdr = self.calibrate(path)
++        _p(progress, "calibrate", 1.0)
++        _p(progress, "noise", 0.0)
+         a, b = (estimate_noise_single(q) if blind_noise else (self.a, self.b))
+-        trail = inf.detect_trails_single(q, a, b) if remove_trails else None
+-        res = self.den.denoise_quad(q, a, b, trail)
++        _p(progress, "noise", 1.0)
++        trail = None
++        if remove_trails:
++            _p(progress, "trails", 0.0)
++            trail = inf.detect_trails_single(q, a, b)
++            _p(progress, "trails", 1.0)
++        res = self.den.denoise_quad(q, a, b, trail, progress=lambda f: _p(progress, "denoise", f), tile_forward=tile_forward)
+         stem = os.path.splitext(os.path.basename(path))[0]
+         return self._finish(q, res, trail, remove_background, out_dir, stem,
+                             dict(mode="single_frame", file=os.path.basename(path), trail_pixels=int(0 if trail is None else trail.sum()),
+-                                 seconds=time.time() - t0, a=a, b=b))
++                                 seconds=time.time() - t0, a=a, b=b), progress)
+ 
+-    def process_stack(self, paths, out_dir, remove_background=True, name="stack"):
++    def process_stack(self, paths, out_dir, remove_background=True, name="stack", progress=None):
+         t0 = time.time()
+         cfg = Config()
+-        Q = [self.calibrate(p)[0] for p in paths]
+-        Ms, X, V, info, ref = rg.register_all(Q)
+-        R = st.build_stack(X, V, Q, Ms, cfg)
++        n = len(paths)
++        Q = []
++        for i, p in enumerate(paths):
++            Q.append(self.calibrate(p)[0]); _p(progress, "calibrate", (i + 1) / n)
++        _p(progress, "align", 0.0)
++        Ms, X, V, info, ref = rg.register_all(Q, progress=progress)
++        R = st.build_stack(X, V, Q, Ms, cfg, progress=progress)
++        del Q, X, V   # free the per-frame copies before the network pass (largest memory consumer)
+         N = np.maximum(R["N"], 1.0)
+         master = (R["S"] / N).astype(np.float32)
+         # a stack of N frames is Poisson-Gaussian with (a,b)/N -> the same network applies at any noise level
+-        res = self.den.denoise_quad(master, R["a"][:, None, None] / N, R["b"][:, None, None] / N, None)
++        res = self.den.denoise_quad(master, R["a"][:, None, None] / N, R["b"][:, None, None] / N, None,
++                                    progress=lambda f: _p(progress, "denoise", f))
+         trails = int(sum(t.any() for t in R["trails"]))
+         out = self._finish(master, res, None, remove_background, out_dir, name,
+-                           dict(mode="stack", frames=len(paths), frames_with_trails_removed=trails,
+-                                reject_fraction_pct=float(100 * (1 - R["N"].mean() / len(paths))), seconds=time.time() - t0))
++                           dict(mode="stack", frames=n, frames_with_trails_removed=trails,
++                                trail_pixels=int(sum(int(t.sum()) for t in R["trails"])),
++                                reject_fraction_pct=float(100 * (1 - R["N"].mean() / n)), seconds=time.time() - t0,
++                                a=R["a"], b=R["b"]), progress)
+         out["stack_only"] = master
+         return out
+diff -ruN -x __pycache__ lib_orig/astroverity/register.py av/astroverity/register.py
+--- lib_orig/astroverity/register.py	2026-12-10 06:41:42.669020457 +0000
++++ av/astroverity/register.py	2026-12-10 06:42:05.214255915 +0000
+@@ -118,10 +118,14 @@
+     return ndi.binary_erosion(ones > 0.999, iterations=3)
+ 
+ 
+-def register_all(Q, log=None):
++def register_all(Q, log=None, progress=None):
+     """Detect stars in every calibrated frame, pick the richest as reference, estimate transforms and resample.
+     Returns (Ms, X, V, info). X are resampled copies (for stacking); Q stays untouched for training/inference."""
+-    stars = [detect_stars(q) for q in Q]
++    from .io_utils import report
++    n = len(Q)
++    stars = []
++    for i, q in enumerate(Q):
++        stars.append(detect_stars(q)); report(progress, "align", 0.5 * (i + 1) / n)
+     ref = int(np.argmax([len(s[0]) for s in stars]))
+     ref_enh = _enh(stars[ref][1], stars[ref][2])
+     Ms, X, V, info = [], [], [], []
+@@ -131,4 +135,5 @@
+         Ms.append(M); X.append(w_); V.append(v_)
+         fw, ns = star_quality(q, stars[i][0])
+         info.append(dict(inliers=n_in, method=meth, fwhm_quad=fw, nstars=ns))
++        report(progress, "align", 0.5 + 0.5 * (i + 1) / n)
+     return Ms, np.stack(X), np.stack(V), info, ref
+diff -ruN -x __pycache__ lib_orig/astroverity/stack.py av/astroverity/stack.py
+--- lib_orig/astroverity/stack.py	2026-12-10 06:41:42.669214923 +0000
++++ av/astroverity/stack.py	2026-12-10 06:42:05.214792904 +0000
+@@ -100,13 +100,16 @@
+     return ndi.binary_dilation(m, iterations=3) if m.any() else m
+ 
+ 
+-def build_stack(X, V, Q, Ms, cfg):
++def build_stack(X, V, Q, Ms, cfg, progress=None):
+     """X (F,C,h,w) frames resampled to the reference grid, V (F,h,w) validity, Q the same frames UNRESAMPLED,
+     Ms their frame->reference affines. Returns everything needed downstream."""
++    from .io_utils import report
+     F, C, h, w = X.shape
+-    ref0 = robust_median(X, V)
+-    g, o = fit_photometry(X, V, ref0)
+-    a, b = fit_noise_model(Q, Ms, ref0, g, o)
++    report(progress, "noise", 0.0)
++    ref0 = robust_median(X, V); report(progress, "noise", 0.4)
++    g, o = fit_photometry(X, V, ref0); report(progress, "noise", 0.7)
++    a, b = fit_noise_model(Q, Ms, ref0, g, o); report(progress, "noise", 1.0)
++    report(progress, "trails", 0.0)
+     S = np.zeros((C, h, w), np.float32); N = np.zeros((C, h, w), np.float32)
+     rej, trails = [], []
+     for f in range(F):
+@@ -124,6 +127,7 @@
+         xn = (X[f] - o[f][:, None, None]) / g[f][:, None, None]
+         S += np.where(m, xn, 0.0).astype(np.float32); N += m
+         rej.append(m); trails.append(tm)
++        report(progress, "trails", (f + 1) / F)
+     zmed = np.zeros((F, C), np.float32)
+     for f in range(F):
+         z = gat(Q[f][:, ::4, ::4], a, b)
+diff -ruN -x __pycache__ lib_orig/astroverity/viz.py av/astroverity/viz.py
+--- lib_orig/astroverity/viz.py	2026-12-10 06:41:42.668793141 +0000
++++ av/astroverity/viz.py	2026-12-10 06:41:42.709105159 +0000
+@@ -27,3 +27,11 @@
+ def provenance_rgb(prov):
+     pal = np.array([[40, 160, 60], [70, 110, 190], [220, 60, 60], [240, 190, 40]], np.uint8)   # measured/denoised/inpainted/uncertain
+     return pal[prov]
++
++
++def background_rgb(bg):
++    """Visualise the glow that was removed (additive sky model, (4,H,W)): relative to its mean, percentile-stretched."""
++    rgb = quad_to_rgb(bg)
++    rgb = rgb - rgb.mean((0, 1), keepdims=True)
++    lo, hi = np.percentile(rgb, [0.5, 99.5])
++    return np.clip((rgb - lo) / max(hi - lo, 1e-12), 0, 1)

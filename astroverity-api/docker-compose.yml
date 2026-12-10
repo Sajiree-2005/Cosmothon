@@ -1,0 +1,43 @@
+# docker compose up --build            (CPU)
+# docker compose --profile gpu up --build api-gpu web   (NVIDIA GPU; see the comment on `web`)
+# The frontend image comes from ../astroverity-frontend (its nginx.conf already proxies /api to http://api:8000).
+x-api: &api
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  environment:
+    AV_ENV: production
+    AV_TRUST_PROXY: "true"                 # nginx is the only thing that can reach the API
+    AV_CORS_ORIGINS: ""                    # same-origin through nginx: no CORS needed
+    AV_QUEUE_MAX: "8"
+    AV_JOB_TTL_SECONDS: "86400"
+    # AV_API_KEY: "change-me"              # if set, make nginx send it (see README) because browsers cannot
+  volumes:
+    - av_data:/data
+    - ${ASTROVERITY_PROJECT_DIR:?set ASTROVERITY_PROJECT_DIR to the AstroVerity project folder}:/project:ro
+  expose: ["8000"]
+  stop_grace_period: 45s
+
+services:
+  api:
+    <<: *api
+    build: { context: ., target: cpu }
+    profiles: ["", "cpu"]
+  api-gpu:
+    <<: *api
+    build: { context: ., target: cuda }
+    profiles: ["gpu"]
+    deploy: { resources: { reservations: { devices: [{ driver: nvidia, count: 1, capabilities: [gpu] }] } } }
+    networks: { default: { aliases: [api] } }       # the frontend still reaches it as http://api:8000
+  web:
+    build: { context: ../astroverity-frontend }
+    ports: ["8080:80"]
+    depends_on: [api]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/var/cache/nginx, /var/run, /tmp]
+
+volumes:
+  av_data:
