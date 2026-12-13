@@ -24,7 +24,6 @@ __pycache__/
 !.env.*.example
 
 # Application data and generated files
-data/
 *.log
 *.sqlite3
 *.db
@@ -53,3 +52,5 @@ lightning_logs/
 # OS files
 .DS_Store
 Thumbs.db
+
+astroverity-api/library_patch/astroverity/

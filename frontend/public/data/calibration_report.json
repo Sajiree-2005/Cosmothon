@@ -1,0 +1,25 @@
+{
+  "audit": {
+    "use_dark": false,
+    "use_flat": false,
+    "n_samples": 8,
+    "hot_pixel_match_fraction": 0.012222222222222223,
+    "self_defects": 541,
+    "sky_roughness_no_flat": 0.012707727029919624,
+    "sky_roughness_with_flat": 0.012661034241318703,
+    "sky_gradient_no_flat": 0.0947309285402298,
+    "sky_gradient_with_flat": 0.07942123711109161,
+    "note": "a master failed verification and was switched off (self-calibration fallback)"
+  },
+  "pattern": "RGGB",
+  "defects": 541,
+  "light_header": {
+    "INSTRUME": "ZWO ASI533MC Pro",
+    "TELESCOP": "GSO 6'' F-5",
+    "EXPTIME": 60.0,
+    "CCD-TEMP": -10.1,
+    "GAIN": 200,
+    "OFFSET": 70,
+    "BAYERPAT": "RGGB"
+  }
+}
