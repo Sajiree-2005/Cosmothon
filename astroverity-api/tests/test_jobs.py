@@ -74,7 +74,7 @@ def test_restart_marks_in_flight_jobs_failed_interrupted(make_api, tmp_path):
     a = make_api()  # same data dir -> a "restart"
     for jid in ("a" * 32, "b" * 32):
         j = a.c.get(f"/api/v1/jobs/{jid}").json()
-        assert j["status"] == "failed" and j["error"].startswith("interrupted")
+        assert j["status"] == "failed" and j["error"] == "interrupted by restart"
     assert a.c.get(f"/api/v1/jobs/{'c' * 32}").json()["status"] == "done"
 
 

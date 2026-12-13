@@ -1,0 +1,11 @@
+node_modules/
+dist/
+frontend/e2e/out/
+__pycache__/
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+data/
+.env
+.env.local

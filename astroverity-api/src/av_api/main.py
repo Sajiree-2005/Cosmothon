@@ -102,7 +102,7 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        n = ctx.store.mark_interrupted("interrupted: the service restarted while this job was in progress")
+        n = ctx.store.mark_interrupted("interrupted by restart")
         if n:
             log.warning("marked interrupted jobs", extra={"ctx": {"count": n}})
 
@@ -135,7 +135,7 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
     @router.get("/health")
     def health() -> JSONResponse:
         e = ctx.engine
-        status = "ok" if e.ready else ("error" if e.load_error else "loading")
+        status = "error" if e.load_error else "ok"  # readiness is model_loaded, not status
         body = {"status": status, "version": s.version, "engine": e.name, "model_loaded": bool(e.ready), "device": e.device}
         return JSONResponse(body, status_code=503 if e.load_error else 200)
 

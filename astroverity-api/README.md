@@ -14,11 +14,11 @@ export ASTROVERITY_PROJECT=/path/to/project PYTHONPATH=/path/to/project/src:src
 pip install -r requirements.txt torch          # CPU or CUDA build of torch
 uvicorn av_api.main:app_factory --factory --port 8000
 
-# or with Docker (frontend + API)
-cp .env.example .env && docker compose up --build        # GPU: docker compose --profile gpu up --build api-gpu web
+# or with Docker (frontend + API): use the repository-root docker-compose.yml
+#   docker compose --profile cpu up --build        (GPU: --profile gpu)
 ```
 
-`/health` reports `model_loaded: true` only after the model is loaded and a warm-up pass has run; jobs submitted earlier get 503 + `Retry-After`.
+`/health` always answers `status: "ok"` (503 `error` only if loading failed); `model_loaded` is `true` only after the model is loaded and a warm-up pass has run; jobs submitted earlier get 503 + `Retry-After`.
 
 ## API (base `/api/v1`, JSON is snake_case)
 
@@ -35,7 +35,7 @@ cp .env.example .env && docker compose up --build        # GPU: docker compose -
 Errors are `{"detail": "..."}`: 400 bad input, 401 bad key, 404 unknown id/file, 413 too large, 415 unsupported type,
 429 rate limited, 503 queue full / loading / shutting down (both 429 and 503 carry `Retry-After`). Stage ids in order:
 `upload calibrate align noise denoise trails background verify`; `align` is skipped for single frames, `trails` /
-`background` when the option is off. Provenance PNG: green measured, blue cleaned, red repaired, yellow uncertain.
+`background` when the option is off (in stack mode the library always rejects trails; a report note says so). Provenance PNG: green measured, blue cleaned, red repaired, yellow uncertain.
 
 ## Behaviour worth knowing
 
@@ -49,7 +49,7 @@ Errors are `{"detail": "..."}`: 400 bad input, 401 bad key, 404 unknown id/file,
 * **Single mode** processes the first file and says so in `report.notes` if more were sent. **Stack mode** always rejects trails.
 * **Provenance "measured" is 0%** (the library has no such class), stated in `report.notes`. Noise model, Bayer pattern
   and calibration flags come from `camera_profile.json`; if dark/flat are switched off there, the report says so.
-* Inputs are deleted when processing ends; results expire after the TTL; restarts mark in-flight jobs `failed: interrupted`.
+* Inputs are deleted when processing ends; results expire after the TTL; restarts mark in-flight jobs `failed` with the error `interrupted by restart`.
 
 ## Configuration (environment variables; defaults shown)
 
@@ -59,14 +59,14 @@ Errors are `{"detail": "..."}`: 400 bad input, 401 bad key, 404 unknown id/file,
 | `ASTROVERITY_DEVICE` | `auto` | `auto`, `cpu`, `cuda` (fp16/bf16 only on GPU) |
 | `AV_ENV` | `production` | `development` allows `AV_ENGINE=fake` and `AV_CORS_ORIGINS=*` |
 | `AV_DATA_DIR` | `./data` (`/data` in Docker) | SQLite + job files (the only writable path) |
-| `AV_MAX_FILES` / `AV_MAX_UPLOAD_MB` / `AV_MAX_FILE_MB` | 60 / 500 / 200 | upload limits |
+| `AV_MAX_FILES` / `AV_MAX_UPLOAD_MB` / `AV_MAX_FILE_MB` | 60 / 2048 / 200 | upload limits (raw stacks are ~1.4 GB; nginx `client_max_body_size` must be higher, the bundled config uses 2100m) |
 | `AV_MAX_MEGAPIXELS` | 16 | per frame |
 | `AV_MAX_JOB_MEMORY_GB` / `AV_MEMORY_BUDGET_GB` | 8 / 80% of free RAM | per-job estimate cap / all running jobs |
 | `AV_WORKERS` | 1 on GPU; CPU: RAM budget / 3 GB, max 4 | worker threads |
 | `AV_QUEUE_MAX` | 8 | waiting jobs before 503 |
 | `AV_JOB_TTL_SECONDS` / `AV_CLEANUP_INTERVAL_SECONDS` | 86400 / 60 | result lifetime / sweep period |
 | `AV_RETRY_AFTER_SECONDS` / `AV_SHUTDOWN_GRACE_SECONDS` | 30 / 30 | |
-| `AV_CORS_ORIGINS` | empty | comma-separated; `*` refused in production |
+| `AV_CORS_ORIGINS` (alias `AV_CORS`) | empty | comma-separated; `*` refused in production. Applies to `/files/...` too, because the frontend fetches result images with `fetch()`; same-origin through nginx needs none |
 | `AV_API_KEY` | unset | enables `Authorization: Bearer` / `X-API-Key` on everything except `/health` and `/files` |
 | `AV_RATE_LIMIT_JOBS_PER_MIN` / `AV_RATE_LIMIT_REQUESTS_PER_MIN` | 10 / 1200 | per IP |
 | `AV_TRUST_PROXY` | false | trust the right-most `X-Forwarded-For` hop (set true behind nginx only) |
@@ -81,7 +81,7 @@ Errors are `{"detail": "..."}`: 400 bad input, 401 bad key, 404 unknown id/file,
 
 Docker is the baseline (`Dockerfile` targets `cpu` and `cuda`; non-root, read-only root filesystem, `/data` only
 writable, project mounted read-only). **Free hosting path:** an Oracle Cloud always-free Ampere/AMD VM (up to 4 cores /
-24 GB on Arm, x86 micro shapes have 1 GB and are too small), run `docker compose up -d`, put Caddy/Cloudflare in front for TLS.
+24 GB on Arm, x86 micro shapes have 1 GB and are too small), run `docker compose --profile cpu up -d`, put Caddy/Cloudflare in front for TLS.
 Honest limits: CPU only (a 3008x3008 frame will take minutes, not seconds; measure with `scripts/benchmark.py`), the
 24 GB cap bounds stack size, cold start is the model load + warm-up (`/health` shows when it's ready), idle VMs on free
 tiers can be reclaimed, and Hugging Face Spaces free CPU (16 GB) is only viable with the ONNX single-frame path and
@@ -90,9 +90,10 @@ smaller stacks. Verify current free-tier terms before relying on either.
 ## Development
 
 ```bash
-pip install -r requirements-dev.txt && pytest          # 61 tests; no torch or weights needed
+pip install -r requirements-dev.txt && pytest          # 64 tests; no torch or weights needed
 ruff check src tests && mypy src
 AV_ENV=development AV_ENGINE=fake uvicorn av_api.main:app_factory --factory   # plumbing-only engine, labelled astroverity-fake
+# check the real frontend client against it:  cd ../frontend && AV_LIVE_URL=http://127.0.0.1:8000 npx vitest run tests/live.integration.test.ts
 ```
 
 ## Known limits
