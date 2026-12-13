@@ -108,7 +108,9 @@ Until then every test shows "Waiting for your measured results". No numbers ship
 * **Unit (`npm test`)** — pure logic and components in jsdom.
 * **Browser end-to-end (`npm run build && npm run e2e`)** — drives real Chromium with WebGL2 (software rasteriser by default, so it runs anywhere, including CI). It checks: every route on desktop **and** phone for console errors and horizontal overflow; the WebGL sky and scroll story; a complete Studio run on the sample sky **with a ground-truth noise assertion**; live strength slider; all three view modes; keyboard zoom; PNG and FITS export round-trip; save → Plates → re-open; the 8-frame stack with trail rejection; theme / text size / language / command palette; the Trust Lab empty state and file loading. Screenshots land in `e2e/out/`.
   * Use your own browser: `CHROME_PATH="/usr/bin/google-chrome" npm run e2e`.
+  * On Windows, Chrome or Edge is detected automatically. To select a different browser in PowerShell: `$env:CHROME_PATH="C:\path\to\chrome.exe"; npm run e2e`.
   * Run sections separately (the GPU passes are slow on a software rasteriser): `E2E_ONLY=3 npm run e2e` (sections 1–5).
+  * In PowerShell, set a section with `$env:E2E_ONLY="3"; npm run e2e`.
   * Test hook: opening any page with `?e2e` exposes `window.__av`; `?ss=s` makes the built-in samples smaller.
 
 ## 7. Deploy
