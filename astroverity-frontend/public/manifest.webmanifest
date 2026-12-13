@@ -1,1 +1,0 @@
-{ "name": "AstroVerity", "short_name": "AstroVerity", "description": "Verifiable AI cleanup for night-sky photos", "start_url": "/", "display": "standalone", "background_color": "#05070f", "theme_color": "#05070f", "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }] }

@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b0c10" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="description" content="AstroVerity cleans night-sky photos with AI and shows proof that it never invents detail." />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <title>AstroVerity — clean the night sky, keep it true</title>
+    <script>try{var s=JSON.parse(localStorage.getItem('astroverity-settings')||'{}').state||{};var t=s.theme||'dark';if(t==='system')t=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';document.documentElement.dataset.theme=t;}catch(e){}</script>
+    <style>html{background:#0b0c10}html[data-theme=light]{background:#efeadf}</style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript>AstroVerity needs JavaScript.</noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
