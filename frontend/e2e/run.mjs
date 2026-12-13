@@ -1,14 +1,26 @@
 // Browser end-to-end suite. Usage: npm run build && npm run e2e   (set CHROME_PATH to use your own Chrome/Chromium)
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer-core';
 
-const PORT = Number(process.env.E2E_PORT || 4175), BASE = process.env.E2E_URL || `http://127.0.0.1:${PORT}`, OUT = new URL('./out/', import.meta.url).pathname;
+const PORT = Number(process.env.E2E_PORT || 4175), BASE = process.env.E2E_URL || `http://127.0.0.1:${PORT}`, OUT = fileURLToPath(new URL('./out/', import.meta.url));
 fs.mkdirSync(OUT, { recursive: true });
 let server;
-if (!process.env.E2E_URL) { server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--host', '127.0.0.1', '--strictPort'], { stdio: 'ignore' }); for (let i = 0; i < 60; i++) { try { await fetch(BASE); break; } catch { await new Promise((r) => setTimeout(r, 500)); } } }
+if (!process.env.E2E_URL) { server = spawn(process.execPath, [fileURLToPath(new URL('../node_modules/vite/bin/vite.js', import.meta.url)), 'preview', '--port', String(PORT), '--host', '127.0.0.1', '--strictPort'], { stdio: 'ignore' }); for (let i = 0; i < 60; i++) { try { await fetch(BASE); break; } catch { await new Promise((r) => setTimeout(r, 500)); } } }
 const args = ['--use-gl=angle', '--use-angle=swiftshader', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader', '--no-sandbox'];
 let executablePath = process.env.CHROME_PATH, launchArgs = args;
+if (!executablePath && process.platform === 'win32') {
+  const candidates = [
+    process.env.PROGRAMFILES && `${process.env.PROGRAMFILES}\\Google\\Chrome\\Application\\chrome.exe`,
+    process.env['PROGRAMFILES(X86)'] && `${process.env['PROGRAMFILES(X86)']}\\Google\\Chrome\\Application\\chrome.exe`,
+    process.env.LOCALAPPDATA && `${process.env.LOCALAPPDATA}\\Google\\Chrome\\Application\\chrome.exe`,
+    process.env['PROGRAMFILES(X86)'] && `${process.env['PROGRAMFILES(X86)']}\\Microsoft\\Edge\\Application\\msedge.exe`,
+    process.env.PROGRAMFILES && `${process.env.PROGRAMFILES}\\Microsoft\\Edge\\Application\\msedge.exe`,
+  ];
+  executablePath = candidates.find((candidate) => candidate && fs.existsSync(candidate));
+  if (!executablePath) throw new Error('No Chrome or Edge installation found. Set CHROME_PATH to your browser executable.');
+}
 if (!executablePath) { const c = (await import('@sparticuz/chromium')).default; executablePath = await c.executablePath(); launchArgs = [...c.args, ...args]; }
 const browser = await puppeteer.launch({ executablePath, args: launchArgs, headless: 'shell' });
 const ONLY = (process.env.E2E_ONLY || '1,2,3,4,5').split(',').map(Number); const want = (n) => ONLY.includes(n);
