@@ -1,11 +1,55 @@
+
+# Dependencies
 node_modules/
-dist/
-frontend/e2e/out/
-__pycache__/
 .venv/
+venv/
+
+# Build output
+dist/
+build/
+frontend/e2e/out/
+
+# Python cache
+__pycache__/
+*.py[cod]
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
-data/
+.ipynb_checkpoints/
+
+# Environment variables and secrets
 .env
-.env.local
+.env.*
+!.env.example
+!.env.*.example
+
+# Application data and generated files
+data/
+*.log
+*.sqlite3
+*.db
+
+# Trained model weights
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.safetensors
+*.h5
+*.keras
+*.pkl
+
+# Astronomical input data
+*.fits
+*.fit
+*.fts
+
+# Model training outputs
+checkpoints/
+runs/
+wandb/
+lightning_logs/
+
+# OS files
+.DS_Store
+Thumbs.db
