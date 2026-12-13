@@ -187,7 +187,7 @@ export function createSky(canvas: HTMLCanvasElement, quality: 'low' | 'medium' |
     },
     start() { if (running) return; running = true; const loop = () => { if (!running) return; api.render(); raf = requestAnimationFrame(loop); }; raf = requestAnimationFrame(loop); },
     stop() { running = false; cancelAnimationFrame(raf); },
-    destroy() { api.stop(); gl.deleteProgram(prog); gl.getExtension('WEBGL_lose_context')?.loseContext(); },
+    destroy() { api.stop(); gl.deleteProgram(prog); gl.deleteVertexArray(vao); },
   };
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost = true; });
   canvas.addEventListener('webglcontextrestored', () => { lost = false; });
