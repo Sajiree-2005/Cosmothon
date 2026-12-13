@@ -1,0 +1,66 @@
+# AstroVerity: web app (nginx) + inference API.
+#
+#   export ASTROVERITY_PROJECT_DIR=/absolute/path/to/AstroVerity     # folder with src/ export/ calib/ reports/
+#   docker compose --profile cpu up --build        # CPU inference
+#   docker compose --profile gpu up --build        # NVIDIA GPU (needs the NVIDIA container toolkit)
+#   docker compose --profile demo up --build       # plumbing-only engine, no model needed (NOT the AstroVerity model)
+#
+# Then open http://localhost:8080. The web container proxies /api to http://api:8000 (same origin: no CORS needed).
+
+x-api: &api
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  stop_grace_period: 45s
+  expose: ["8000"]
+  networks: { default: { aliases: [api] } }
+
+x-api-env: &api-env
+  AV_ENV: production
+  AV_TRUST_PROXY: "true"            # only nginx can reach the API, so its X-Forwarded-For hop is trustworthy
+  AV_MAX_UPLOAD_MB: "2048"          # nginx client_max_body_size is 2100m
+  AV_JOB_TTL_SECONDS: "86400"
+  # AV_API_KEY: "change-me"         # if set, add `proxy_set_header Authorization "Bearer change-me";` to frontend/nginx.conf
+
+services:
+  api:
+    <<: *api
+    profiles: ["cpu"]
+    build: { context: ./astroverity-api, target: cpu }
+    environment: *api-env
+    volumes:
+      - av_data:/data
+      - ${ASTROVERITY_PROJECT_DIR:?set ASTROVERITY_PROJECT_DIR}:/project:ro
+
+  api-gpu:
+    <<: *api
+    profiles: ["gpu"]
+    build: { context: ./astroverity-api, target: cuda }
+    environment: *api-env
+    volumes:
+      - av_data:/data
+      - ${ASTROVERITY_PROJECT_DIR:?set ASTROVERITY_PROJECT_DIR}:/project:ro
+    deploy: { resources: { reservations: { devices: [{ driver: nvidia, count: 1, capabilities: [gpu] }] } } }
+
+  api-demo:
+    <<: *api
+    profiles: ["demo"]
+    build: { context: ./astroverity-api, target: cpu }
+    environment:
+      AV_ENV: development
+      AV_ENGINE: fake                 # a smoothing filter labelled "astroverity-fake"; for trying the UI flow only
+      AV_TRUST_PROXY: "true"
+      AV_MAX_UPLOAD_MB: "2048"
+    volumes: [av_data:/data]
+
+  web:
+    build: { context: ./frontend }
+    ports: ["8080:80"]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/var/cache/nginx, /var/run, /tmp]
+
+volumes:
+  av_data:

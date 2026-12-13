@@ -99,8 +99,8 @@ def skipped_stages(mode: str, remove_trails: bool, flatten_background: bool) -> 
     sk: set[str] = set()
     if mode != "stack":
         sk.add("align")
-        if not remove_trails:
-            sk.add("trails")
+    if not remove_trails:
+        sk.add("trails")
     if not flatten_background:
         sk.add("background")
     return sk

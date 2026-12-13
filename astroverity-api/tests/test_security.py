@@ -78,3 +78,13 @@ def test_user_filename_never_used_on_disk(api):
     assert job["status"] == "done"
     assert job["result"]["report"]["file"] == "passwd.fits"
     assert not (api.s.data_dir.parent / "etc").exists()
+
+
+def test_defaults_and_frontend_cors_alias(monkeypatch):
+    for k in ("AV_CORS_ORIGINS", "AV_CORS", "AV_MAX_UPLOAD_MB"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("AV_ENV", "development")
+    monkeypatch.setenv("AV_ENGINE", "fake")
+    assert Settings.from_env().max_upload_mb == 2048  # raw stacks are ~1.4 GB
+    monkeypatch.setenv("AV_CORS", "https://site.example")
+    assert Settings.from_env().cors_origins == ("https://site.example",)

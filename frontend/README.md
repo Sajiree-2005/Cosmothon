@@ -49,7 +49,7 @@ Measured on the built-in sample against ground truth, default settings cut flat-
 
 ## 3. Connect the AI backend
 
-The app speaks the contract below. A working FastAPI implementation is in `reference_api/`.
+The app speaks the contract below. The production implementation is **[`../astroverity-api`](../astroverity-api)** (run it with the trained model, see the repository README). `reference_api/` is a small stub kept for UI development only.
 
 ```bash
 cd reference_api
@@ -68,7 +68,7 @@ Restart `npm run dev`. The top-right chip turns green (**AI engine online**). (Y
 Out of the box the reference API runs a *stub* filter so the network path can be developed. To serve the trained model from the Colab notebook:
 ```bash
 pip install torch numpy scipy scikit-image opencv-python-headless astropy
-export ASTROVERITY_PROJECT=/path/to/Cosmothon/AstroVerity
+export ASTROVERITY_PROJECT=/path/to/AstroVerity
 export PYTHONPATH=$ASTROVERITY_PROJECT/src
 cd reference_api && uvicorn main:app --port 8000
 ```
@@ -88,10 +88,10 @@ cd reference_api && uvicorn main:app --port 8000
 ---
 
 ## 4. Showcase assets (optional)
-Nothing is faked. If you have a real before/after pair from the notebook (`Cosmothon/AstroVerity/outputs/demo/*_before.png`, `*_after.png`), open them in the Studio via the API, or save them as plates. The Home page itself is fully procedural.
+Nothing is faked. If you have a real before/after pair from the notebook (`AstroVerity/outputs/demo/*_before.png`, `*_after.png`), open them in the Studio via the API, or save them as plates. The Home page itself is fully procedural.
 
 ## 5. Fill the Trust Lab with your measured results
-Copy these from `Cosmothon/AstroVerity/` into `public/data/` (or press **Load result files** on the page — they are remembered in the browser):
+Copy these from `AstroVerity/` into `public/data/` (or press **Load result files** on the page — they are remembered in the browser):
 
 | Notebook file | Copy to |
 |---|---|
@@ -114,9 +114,9 @@ Until then every test shows "Waiting for your measured results". No numbers ship
   * Test hook: opening any page with `?e2e` exposes `window.__av`; `?ss=s` makes the built-in samples smaller.
 
 ## 7. Deploy
-* **Static hosting** (Netlify, Vercel, Cloudflare Pages, S3 + CDN): `npm run build`, upload `dist/` (`public/_redirects` handles the SPA fallback; elsewhere rewrite unknown paths to `/index.html`). Set `VITE_API_MODE=auto` and `VITE_API_BASE=https://api.example.com/api/v1` at build time to use a backend; allow your origin in the API's CORS (`AV_CORS`).
-* **Docker** (web + API behind nginx): `docker compose up --build` → http://localhost:8080. `nginx.conf` adds gzip, immutable asset caching, a strict Content-Security-Policy, 600 MB uploads and SPA fallback. To serve the real model, extend `reference_api/Dockerfile` with the inference dependencies and uncomment the `ASTROVERITY_PROJECT` lines in `docker-compose.yml`.
-* Reference API environment: `AV_DATA_DIR`, `AV_MAX_FILES`, `AV_MAX_UPLOAD_MB`, `AV_JOB_TTL_SECONDS`, `AV_WORKERS`, `AV_CORS`, `ASTROVERITY_PROJECT`, `ASTROVERITY_DEVICE`.
+* **Static hosting** (Netlify, Vercel, Cloudflare Pages, S3 + CDN): `npm run build`, upload `dist/` (`public/_redirects` handles the SPA fallback; elsewhere rewrite unknown paths to `/index.html`). Set `VITE_API_MODE=auto` and `VITE_API_BASE=https://api.example.com/api/v1` at build time to use a backend; allow your origin in the API's CORS (`AV_CORS_ORIGINS`, alias `AV_CORS`).
+* **Docker** (web + API behind nginx): `docker compose up --build` → http://localhost:8080. `nginx.conf` adds gzip, immutable asset caching, a strict Content-Security-Policy, 2 GB uploads (raw stacks are ~1.4 GB; keep it above the API's `AV_MAX_UPLOAD_MB`) and SPA fallback. To serve the real model use the repository-root `docker-compose.yml`, which builds `astroverity-api` and mounts the trained project folder.
+* Production API environment: see `astroverity-api/README.md` (e.g. `AV_MAX_UPLOAD_MB`, `AV_JOB_TTL_SECONDS`, `AV_WORKERS`, `AV_CORS_ORIGINS`, `ASTROVERITY_PROJECT`, `ASTROVERITY_DEVICE`).
 
 ## 8. Project layout
 ```
@@ -131,7 +131,7 @@ src/
   styles/    global.css (tokens, components)  pages.css  studio.css
 reference_api/  FastAPI server + engines (stub / real AstroVerity)
 e2e/            browser test suite
-tests/          unit tests
+tests/          unit tests (+ live.integration.test.ts: runs the real LiveApi client against a running backend when AV_LIVE_URL is set)
 ```
 **Add a language:** create `src/i18n/xx.ts`, register it in `src/i18n/index.ts` and `Lang` in `app/settings.ts`. **Restyle:** all colours/type are tokens at the top of `styles/global.css`.
 

@@ -34,7 +34,7 @@ class Settings:
     use_onnx: bool = False  # AV_USE_ONNX (CPU single-frame path, parity-checked at startup)
     onnx_tolerance: float = 1e-3  # AV_ONNX_TOLERANCE (max abs diff in the stabilised domain)
     max_files: int = 60  # AV_MAX_FILES
-    max_upload_mb: int = 500  # AV_MAX_UPLOAD_MB (whole request)
+    max_upload_mb: int = 2048  # AV_MAX_UPLOAD_MB (whole request; keep nginx client_max_body_size above it)
     max_file_mb: int = 200  # AV_MAX_FILE_MB (single file)
     max_megapixels: float = 16.0  # AV_MAX_MEGAPIXELS (per frame)
     max_job_memory_gb: float = 8.0  # AV_MAX_JOB_MEMORY_GB (estimated peak RAM of one job)
@@ -69,7 +69,7 @@ class Settings:
     def from_env(cls) -> Settings:
         e = os.environ
         proj = e.get("ASTROVERITY_PROJECT")
-        origins = tuple(o.strip() for o in e.get("AV_CORS_ORIGINS", "").split(",") if o.strip())
+        origins = tuple(o.strip() for o in e.get("AV_CORS_ORIGINS", e.get("AV_CORS", "")).split(",") if o.strip())
         budget = e.get("AV_MEMORY_BUDGET_GB")
         workers = e.get("AV_WORKERS")
         s = cls(
@@ -81,7 +81,7 @@ class Settings:
             use_onnx=_bool(e.get("AV_USE_ONNX"), False),
             onnx_tolerance=_num("AV_ONNX_TOLERANCE", 1e-3),
             max_files=int(_num("AV_MAX_FILES", 60)),
-            max_upload_mb=int(_num("AV_MAX_UPLOAD_MB", 500)),
+            max_upload_mb=int(_num("AV_MAX_UPLOAD_MB", 2048)),
             max_file_mb=int(_num("AV_MAX_FILE_MB", 200)),
             max_megapixels=_num("AV_MAX_MEGAPIXELS", 16.0),
             max_job_memory_gb=_num("AV_MAX_JOB_MEMORY_GB", 8.0),

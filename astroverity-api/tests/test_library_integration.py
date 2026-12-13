@@ -4,6 +4,7 @@ weights are not part of the repository. Replace `FakeDenoiser` with the real mod
 
 from __future__ import annotations
 
+import io
 import json
 import time
 from pathlib import Path
@@ -116,6 +117,15 @@ def _frames(tmp: Path, n: int, trail_frame: int | None = None) -> list[Path]:
     return out
 
 
+def _assert_four_pngs_match(c, job):
+    """The frontend uploads all four PNGs as GPU textures: identical size, equal to the reported width/height."""
+    res = job["result"]
+    sizes = {
+        k: Image.open(io.BytesIO(c.get(res[f"{k}_url"]).content)).size for k in ("before", "after", "provenance", "uncertainty")
+    }
+    assert set(sizes.values()) == {(res["width"], res["height"])}, sizes
+
+
 def _run(c, files, mode, options=None):
     payload = [("files", (p.name, p.read_bytes(), "application/octet-stream")) for p in files]
     r = c.post("/api/v1/jobs", files=payload, data={"mode": mode, "options": json.dumps(options or {})})
@@ -152,6 +162,7 @@ def test_golden_single_frame_matches_direct_library_call(real_api, library, proj
     assert np.abs(api_after.astype(int) - direct_after.astype(int)).max() <= 1  # PNG quantisation only
     rep = job["result"]["report"]
     assert job["result"]["width"] == W // 2 and job["result"]["height"] == H // 2
+    _assert_four_pngs_match(c, job)
     assert rep["a"] == pytest.approx(PROFILE["a"], rel=1e-5)  # profile values, not hard-coded
     assert rep["pixels_uncertain_pct"] > 0 and rep["pixels_measured_pct"] == 0.0
     assert any("no 'measured' class" in n for n in rep["notes"])
@@ -166,6 +177,7 @@ def test_stack_of_twelve_through_real_library(real_api):
     assert job["status"] == "done", job
     rep = job["result"]["report"]
     assert rep["mode"] == "stack" and rep["frames"] == 12
+    _assert_four_pngs_match(c, job)
     assert 0 <= rep["reject_fraction_pct"] < 50 and "frames_with_trails_removed" in rep
     assert len(rep["a"]) == 4 and all(v > 0 for v in rep["a"])  # fitted noise model is reported
     st = {s["id"]: s["status"] for s in job["stages"]}

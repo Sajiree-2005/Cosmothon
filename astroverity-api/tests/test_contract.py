@@ -145,3 +145,18 @@ def test_prometheus_endpoint(api):
         "astroverity_model_loaded 1.0",
     ):
         assert name in text
+
+
+def test_trails_skipped_when_option_off_in_stack_mode_too(api):
+    paths = [api.fits(f"k{i}.fits", seed=i) for i in range(3)]
+    job = api.run_ok(paths, mode="stack", options={"remove_trails": False})
+    st = {s["id"]: s["status"] for s in job["stages"]}
+    assert st["trails"] == "skipped" and st["align"] == "done"
+
+
+def test_health_status_stays_ok_while_loading(make_api):
+    a = make_api()
+    a.engine.ready = False  # model still warming up
+    j = a.c.get("/api/v1/health").json()
+    assert j["status"] == "ok" and j["model_loaded"] is False
+    assert a.submit([a.fits()]).status_code == 503
