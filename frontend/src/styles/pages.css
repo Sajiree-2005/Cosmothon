@@ -40,6 +40,7 @@
   /* ---------- home ---------- */
   .home { overflow-x: clip; }
   .home__sky, .home__static { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; }
+  .home__sky { opacity: .55; }
   .home__static { background: radial-gradient(900px 600px at 20% 10%, color-mix(in oklch, var(--accent) 18%, transparent), transparent 60%), var(--bg); }
   .hero::before { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: radial-gradient(60% 55% at 35% 70%, color-mix(in oklch, var(--bg) 82%, transparent), transparent 75%); }
   .hero { min-height: 100svh; display: flex; flex-direction: column; justify-content: flex-end; padding: calc(var(--nav-h) + 2rem) 0 2.2rem; gap: 1.6rem; position: relative; z-index: 2; pointer-events: none; }

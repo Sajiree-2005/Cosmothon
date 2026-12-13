@@ -1,5 +1,7 @@
 export function compile(gl: WebGL2RenderingContext, type: number, src: string) {
-  const s = gl.createShader(type)!; gl.shaderSource(s, src); gl.compileShader(s);
+  const s = gl.createShader(type);
+  if (!s) throw new Error('Unable to create WebGL shader; the context may be lost.');
+  gl.shaderSource(s, src); gl.compileShader(s);
   if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) { const l = gl.getShaderInfoLog(s); gl.deleteShader(s); throw new Error('Shader compile failed: ' + l); }
   return s;
 }
